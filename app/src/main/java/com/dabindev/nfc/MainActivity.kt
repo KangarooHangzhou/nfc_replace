@@ -28,9 +28,9 @@ class MainActivity : ComponentActivity() {
     private var scanMode by mutableStateOf(NfcScanMode.Idle)
     private var statusMessage by mutableStateOf("准备就绪")
     private val readEntries = mutableStateListOf<ReadTagEntry>()
-    private val leftIds = mutableStateListOf<String>()
+    private val leftRouteSuffixes = mutableStateListOf<String>()
     private val writeItems = mutableStateListOf<WriteQueueItem>()
-    private val autoWrittenIds = mutableStateListOf<String>()
+    private val autoWrittenRouteSuffixes = mutableStateListOf<String>()
     private var nextWriteIndex = 0
     private var lastHandledTagId: String? = null
     private var lastHandledAtMillis = 0L
@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
         data class NoMatch(
             val tagId: String,
-            val traceIds: List<String>,
+            val routeSuffixes: List<String>,
         ) : WriteAttemptResult()
 
         data class ReadFailed(
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
 
     private sealed class AutoWriteAttemptResult {
         data class Success(
-            val traceId: String,
+            val routeSuffix: String,
             val tagId: String,
         ) : AutoWriteAttemptResult()
 
@@ -77,7 +77,7 @@ class MainActivity : ComponentActivity() {
         ) : AutoWriteAttemptResult()
 
         data class WriteFailed(
-            val traceId: String,
+            val routeSuffix: String,
             val error: Throwable,
         ) : AutoWriteAttemptResult()
     }
@@ -94,9 +94,9 @@ class MainActivity : ComponentActivity() {
                     scanMode = scanMode,
                     statusMessage = statusMessage,
                     readEntries = readEntries,
-                    leftIds = leftIds,
+                    leftRouteSuffixes = leftRouteSuffixes,
                     writeItems = writeItems,
-                    autoWrittenIds = autoWrittenIds,
+                    autoWrittenRouteSuffixes = autoWrittenRouteSuffixes,
                     onWorkflowModeChange = ::selectWorkflowMode,
                     onStartReading = ::startReading,
                     onStopScanning = ::stopScanning,
@@ -148,7 +148,7 @@ class MainActivity : ComponentActivity() {
         activeWorkflowMode = NfcWorkflowMode.Batch
         workflowMode = NfcWorkflowMode.Batch
         updateScanMode(NfcScanMode.Writing)
-        statusMessage = "批量写入已开启，将先读取标签编号并匹配右侧记录"
+        statusMessage = "批量写入已开启，将先读取标签参数并匹配右侧记录"
     }
 
     private fun startAutoWriting() {
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
         activeWorkflowMode = NfcWorkflowMode.Auto
         workflowMode = NfcWorkflowMode.Auto
         updateScanMode(NfcScanMode.Writing)
-        statusMessage = "自动模式已开启，识别到编号后会立即写入对应3条记录"
+        statusMessage = "自动模式已开启，识别到参数后会立即写入对应3条记录"
     }
 
     private fun selectWorkflowMode(mode: NfcWorkflowMode) {
@@ -180,54 +180,52 @@ class MainActivity : ComponentActivity() {
     private fun clearAll() {
         updateScanMode(NfcScanMode.Idle)
         readEntries.clear()
-        leftIds.clear()
+        leftRouteSuffixes.clear()
         writeItems.clear()
-        autoWrittenIds.clear()
+        autoWrittenRouteSuffixes.clear()
         nextWriteIndex = 0
         statusMessage = "已清空当前批次数据"
     }
 
     private fun generateLeftIds(startId: String, count: Int) {
-        val idsFromReads = readEntries
-            .flatMap { entry -> entry.traceIds }
-            .map { id -> TracePayloadFactory.normalizeTraceId(id) }
-            .filter { id -> id.isNotBlank() }
+        val routeSuffixesFromReads = readEntries
+            .flatMap { entry -> entry.traceRouteSuffixes }
             .distinct()
 
-        val generatedIds = if (idsFromReads.isNotEmpty()) {
-            idsFromReads
+        val generatedRouteSuffixes = if (routeSuffixesFromReads.isNotEmpty()) {
+            routeSuffixesFromReads
         } else {
-            runCatching { TracePayloadFactory.buildSequentialIds(startId, count) }
+            runCatching { TracePayloadFactory.buildSequentialRouteSuffixes(startId, count) }
                 .getOrElse { error ->
                     statusMessage = error.message ?: "生成失败"
                     return
                 }
         }
 
-        if (generatedIds.isEmpty()) {
-            statusMessage = "没有可生成的编号"
+        if (generatedRouteSuffixes.isEmpty()) {
+            statusMessage = "没有可生成的参数"
             return
         }
 
-        leftIds.clear()
-        leftIds.addAll(generatedIds)
-        rebuildWriteItems(generatedIds)
-        statusMessage = "已生成左侧列表和右侧写入记录：${generatedIds.size}组"
+        leftRouteSuffixes.clear()
+        leftRouteSuffixes.addAll(generatedRouteSuffixes)
+        rebuildWriteItems(generatedRouteSuffixes)
+        statusMessage = "已生成左侧列表和右侧写入记录：${generatedRouteSuffixes.size}组"
     }
 
     private fun convertToWriteGroups() {
-        if (leftIds.isEmpty()) {
+        if (leftRouteSuffixes.isEmpty()) {
             statusMessage = "左侧列表为空，无法转换"
             return
         }
 
-        rebuildWriteItems(leftIds)
+        rebuildWriteItems(leftRouteSuffixes)
         statusMessage = "已生成右侧写入记录：${writeItems.size}组"
     }
 
-    private fun rebuildWriteItems(ids: List<String>) {
+    private fun rebuildWriteItems(routeSuffixes: List<String>) {
         writeItems.clear()
-        writeItems.addAll(TracePayloadFactory.buildWriteQueueItems(ids))
+        writeItems.addAll(TracePayloadFactory.buildWriteQueueItems(routeSuffixes))
         nextWriteIndex = 0
     }
 
@@ -303,27 +301,27 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             result
                 .onSuccess { readResult ->
-                    val traceIds = TracePayloadFactory.extractNormalizedTraceIds(readResult.records)
-                    val updatedLeftIds = TracePayloadFactory.appendReadTraceIds(
-                        existingIds = leftIds,
-                        readTraceIds = traceIds,
+                    val routeSuffixes = TracePayloadFactory.extractTraceRouteSuffixes(readResult.records)
+                    val updatedLeftRouteSuffixes = TracePayloadFactory.appendReadTraceRouteSuffixes(
+                        existingRouteSuffixes = leftRouteSuffixes,
+                        readRouteSuffixes = routeSuffixes,
                     )
                     readEntries.add(
                         ReadTagEntry(
                             tagId = readResult.tagId,
                             records = readResult.records,
-                            traceIds = traceIds,
+                            traceRouteSuffixes = routeSuffixes,
                         ),
                     )
-                    if (updatedLeftIds != leftIds) {
-                        leftIds.clear()
-                        leftIds.addAll(updatedLeftIds)
-                        rebuildWriteItems(updatedLeftIds)
+                    if (updatedLeftRouteSuffixes != leftRouteSuffixes) {
+                        leftRouteSuffixes.clear()
+                        leftRouteSuffixes.addAll(updatedLeftRouteSuffixes)
+                        rebuildWriteItems(updatedLeftRouteSuffixes)
                     }
-                    statusMessage = if (traceIds.isEmpty()) {
-                        "已读取标签${readResult.tagId}，未识别到追溯编号"
+                    statusMessage = if (routeSuffixes.isEmpty()) {
+                        "已读取标签${readResult.tagId}，未识别到追溯参数"
                     } else {
-                        "已读取标签${readResult.tagId}：${traceIds.joinToString()}，已生成右侧记录${writeItems.size}组"
+                        "已读取标签${readResult.tagId}：${routeSuffixes.joinToString()}，已生成右侧记录${writeItems.size}组"
                     }
                 }
                 .onFailure { error ->
@@ -354,7 +352,7 @@ class MainActivity : ComponentActivity() {
                         updateScanMode(NfcScanMode.Idle)
                         statusMessage = "全部写入完成"
                     } else {
-                        statusMessage = "已写入${result.item.group.id}，继续贴近待写入标签"
+                        statusMessage = "已写入${result.item.group.routeSuffix}，继续贴近待写入标签"
                     }
                 }
 
@@ -364,14 +362,14 @@ class MainActivity : ComponentActivity() {
                         message = "写入失败：${result.error.message ?: result.error::class.java.simpleName}",
                     )
                     nextWriteIndex = result.index
-                    statusMessage = "写入失败，编号${result.item.group.id}仍待处理"
+                    statusMessage = "写入失败，参数${result.item.group.routeSuffix}仍待处理"
                 }
 
                 is WriteAttemptResult.NoMatch -> {
-                    statusMessage = if (result.traceIds.isEmpty()) {
-                        "已读取标签${result.tagId}，未识别到追溯编号，未写入"
+                    statusMessage = if (result.routeSuffixes.isEmpty()) {
+                        "已读取标签${result.tagId}，未识别到追溯参数，未写入"
                     } else {
-                        "标签${result.tagId}编号${result.traceIds.joinToString()}未匹配右侧待写入记录，未写入"
+                        "标签${result.tagId}参数${result.routeSuffixes.joinToString()}未匹配右侧待写入记录，未写入"
                     }
                 }
 
@@ -388,17 +386,17 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             when (result) {
                 is AutoWriteAttemptResult.Success -> {
-                    val updatedIds = TracePayloadFactory.appendAutoWrittenTraceId(
-                        existingIds = autoWrittenIds,
-                        writtenTraceId = result.traceId,
+                    val updatedRouteSuffixes = TracePayloadFactory.appendAutoWrittenRouteSuffix(
+                        existingRouteSuffixes = autoWrittenRouteSuffixes,
+                        writtenRouteSuffix = result.routeSuffix,
                     )
-                    autoWrittenIds.clear()
-                    autoWrittenIds.addAll(updatedIds)
-                    statusMessage = "已自动写入${result.traceId}，累计${autoWrittenIds.size}条"
+                    autoWrittenRouteSuffixes.clear()
+                    autoWrittenRouteSuffixes.addAll(updatedRouteSuffixes)
+                    statusMessage = "已自动写入${result.routeSuffix}，累计${autoWrittenRouteSuffixes.size}条"
                 }
 
                 is AutoWriteAttemptResult.NoTraceId -> {
-                    statusMessage = "已读取标签${result.tagId}，未识别到追溯编号，未写入"
+                    statusMessage = "已读取标签${result.tagId}，未识别到追溯参数，未写入"
                 }
 
                 is AutoWriteAttemptResult.ReadFailed -> {
@@ -406,7 +404,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 is AutoWriteAttemptResult.WriteFailed -> {
-                    statusMessage = "自动写入${result.traceId}失败：${result.error.message ?: result.error::class.java.simpleName}"
+                    statusMessage = "自动写入${result.routeSuffix}失败：${result.error.message ?: result.error::class.java.simpleName}"
                 }
             }
         }
@@ -427,13 +425,13 @@ class MainActivity : ComponentActivity() {
             return WriteAttemptResult.ReadFailed(fallbackTagId, error)
         }
 
-        val traceIds = TracePayloadFactory.extractNormalizedTraceIds(readResult.records)
+        val routeSuffixes = TracePayloadFactory.extractTraceRouteSuffixes(readResult.records)
         val targetIndex = TracePayloadFactory.findMatchingWriteItemIndex(
             writeItems = itemsSnapshot,
             records = readResult.records,
         ) ?: return WriteAttemptResult.NoMatch(
             tagId = readResult.tagId,
-            traceIds = traceIds,
+            routeSuffixes = routeSuffixes,
         )
         val item = itemsSnapshot[targetIndex]
 
@@ -461,20 +459,20 @@ class MainActivity : ComponentActivity() {
             return AutoWriteAttemptResult.ReadFailed(fallbackTagId, error)
         }
 
-        val traceId = TracePayloadFactory.extractNormalizedTraceIds(readResult.records)
+        val routeSuffix = TracePayloadFactory.extractTraceRouteSuffixes(readResult.records)
             .firstOrNull()
             ?: return AutoWriteAttemptResult.NoTraceId(readResult.tagId)
-        val group = TracePayloadFactory.buildWriteGroup(traceId)
+        val group = TracePayloadFactory.buildWriteGroup(routeSuffix)
 
         return try {
             NfcTagCodec.write(tag, group)
             AutoWriteAttemptResult.Success(
-                traceId = traceId,
+                routeSuffix = routeSuffix,
                 tagId = readResult.tagId,
             )
         } catch (error: Throwable) {
             AutoWriteAttemptResult.WriteFailed(
-                traceId = traceId,
+                routeSuffix = routeSuffix,
                 error = error,
             )
         }

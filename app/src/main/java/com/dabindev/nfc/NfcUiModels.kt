@@ -20,7 +20,7 @@ enum class WriteStatus(val label: String) {
 data class ReadTagEntry(
     val tagId: String,
     val records: List<String>,
-    val traceIds: List<String>,
+    val traceRouteSuffixes: List<String>,
 )
 
 data class WriteQueueItem(

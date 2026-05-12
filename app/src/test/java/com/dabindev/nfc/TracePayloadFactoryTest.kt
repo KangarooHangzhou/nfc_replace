@@ -6,46 +6,56 @@ import org.junit.Test
 
 class TracePayloadFactoryTest {
     @Test
-    fun extractsTraceIdFromWebUrlWithFragmentQuery() {
-        val id = TracePayloadFactory.extractTraceId(
-            "https://h5.daishub.com/#/parts-trace?id=DS202600000202"
+    fun extractsRouteSuffixFromWebUrlWithAllParameters() {
+        val routeSuffix = TracePayloadFactory.extractTraceRouteSuffix(
+            "https://h5test.daishub.com/#/parts-trace?id=ds202600000204&source=1&type=1"
         )
 
-        assertEquals("DS202600000202", id)
+        assertEquals("?id=ds202600000204&source=1&type=1", routeSuffix)
     }
 
     @Test
-    fun extractsTraceIdFromAppUri() {
-        val id = TracePayloadFactory.extractTraceId(
-            "daishubao://parts-trace?id=202600000204"
+    fun extractsRouteSuffixFromAppUri() {
+        val routeSuffix = TracePayloadFactory.extractTraceRouteSuffix(
+            "daishubao://parts-trace?id=202600000204&source=1&type=1"
         )
 
-        assertEquals("202600000204", id)
+        assertEquals("?id=202600000204&source=1&type=1", routeSuffix)
     }
 
     @Test
-    fun returnsNullWhenTraceIdIsMissing() {
-        val id = TracePayloadFactory.extractTraceId("https://h5.daishub.com/#/parts-trace")
+    fun returnsNullWhenRouteSuffixIsMissing() {
+        val routeSuffix = TracePayloadFactory.extractTraceRouteSuffix("https://h5.daishub.com/#/parts-trace")
 
-        assertNull(id)
+        assertNull(routeSuffix)
     }
 
     @Test
-    fun buildsSequentialIdsWithOriginalWidthAndDsPrefixRemoved() {
-        val ids = TracePayloadFactory.buildSequentialIds("DS202600000204", 3)
+    fun buildsSequentialRouteSuffixesByChangingOnlyIdParameter() {
+        val routeSuffixes = TracePayloadFactory.buildSequentialRouteSuffixes(
+            "id=202600000204&source=1&type=1",
+            3,
+        )
 
-        assertEquals(listOf("202600000204", "202600000205", "202600000206"), ids)
-    }
-
-    @Test
-    fun buildsThreeWriteRecordsForEachTraceId() {
-        val group = TracePayloadFactory.buildWriteGroup("202600000204")
-
-        assertEquals("202600000204", group.id)
         assertEquals(
             listOf(
-                TraceWriteRecord("URL", "https://h5.daishub.com/#/parts-trace?id=202600000204"),
-                TraceWriteRecord("URL / URI", "daishubao://parts-trace?id=202600000204"),
+                "?id=202600000204&source=1&type=1",
+                "?id=202600000205&source=1&type=1",
+                "?id=202600000206&source=1&type=1",
+            ),
+            routeSuffixes
+        )
+    }
+
+    @Test
+    fun buildsThreeWriteRecordsForEachRouteSuffix() {
+        val group = TracePayloadFactory.buildWriteGroup("?id=202600000204&source=1&type=1")
+
+        assertEquals("?id=202600000204&source=1&type=1", group.routeSuffix)
+        assertEquals(
+            listOf(
+                TraceWriteRecord("URL", "https://h5.daishub.com/#/parts-trace?id=202600000204&source=1&type=1"),
+                TraceWriteRecord("URL / URI", "daishubao://parts-trace?id=202600000204&source=1&type=1"),
                 TraceWriteRecord("应用程序", "com.tongji.cloud"),
             ),
             group.records
@@ -53,36 +63,48 @@ class TracePayloadFactoryTest {
     }
 
     @Test
-    fun appendsReadTraceIdsToLeftListInReadOrderWithoutDuplicates() {
-        val ids = TracePayloadFactory.appendReadTraceIds(
-            existingIds = listOf("202600000201"),
-            readTraceIds = listOf("DS202600000202", "202600000201", "DS202600000203"),
+    fun appendsReadRouteSuffixesToLeftListInReadOrderWithoutDuplicates() {
+        val routeSuffixes = TracePayloadFactory.appendReadTraceRouteSuffixes(
+            existingRouteSuffixes = listOf("?id=202600000201&source=1"),
+            readRouteSuffixes = listOf(
+                "?id=202600000202&source=1",
+                "?id=202600000201&source=1",
+                "?id=202600000203&source=2",
+            ),
         )
 
         assertEquals(
-            listOf("202600000201", "202600000202", "202600000203"),
-            ids
+            listOf(
+                "?id=202600000201&source=1",
+                "?id=202600000202&source=1",
+                "?id=202600000203&source=2",
+            ),
+            routeSuffixes
         )
     }
 
     @Test
-    fun formatsTraceIdWithLeadingEllipsisAndTailDigits() {
-        val displayText = TracePayloadFactory.formatTailId("202600000204")
+    fun formatsRouteSuffixWithoutLeadingQuestionMark() {
+        val displayText = TracePayloadFactory.formatRouteSuffix("?id=202600000204&source=1&type=1")
 
-        assertEquals("...0204", displayText)
+        assertEquals("id=202600000204&source=1&type=1", displayText)
     }
 
     @Test
-    fun formatsShortTraceIdWithoutEllipsis() {
-        val displayText = TracePayloadFactory.formatTailId("204")
+    fun treatsPlainIdAsIdParameterWhenFormatting() {
+        val displayText = TracePayloadFactory.formatRouteSuffix("204")
 
-        assertEquals("204", displayText)
+        assertEquals("id=204", displayText)
     }
 
     @Test
-    fun findsPendingWriteItemByTraceIdReadFromTagRecords() {
+    fun findsPendingWriteItemByRouteSuffixReadFromTagRecords() {
         val writeItems = TracePayloadFactory.buildWriteGroups(
-            listOf("202600000203", "202600000204", "202600000205"),
+            listOf(
+                "?id=202600000203&source=1&type=1",
+                "?id=202600000204&source=1&type=1",
+                "?id=202600000205&source=1&type=1",
+            ),
         ).mapIndexed { index, group ->
             WriteQueueItem(
                 group = group,
@@ -93,7 +115,7 @@ class TracePayloadFactoryTest {
         val index = TracePayloadFactory.findMatchingWriteItemIndex(
             writeItems = writeItems,
             records = listOf(
-                "https://h5.daishub.com/#/parts-trace?id=DS202600000204",
+                "https://h5test.daishub.com/#/parts-trace?id=202600000204&source=1&type=1",
                 "应用程序：com.tongji.cloud",
             ),
         )
@@ -105,39 +127,53 @@ class TracePayloadFactoryTest {
     fun skipsAlreadyWrittenItemWhenMatchingWriteItem() {
         val writeItems = listOf(
             WriteQueueItem(
-                group = TracePayloadFactory.buildWriteGroup("202600000204"),
+                group = TracePayloadFactory.buildWriteGroup("?id=202600000204&source=1&type=1"),
                 status = WriteStatus.Written,
             ),
         )
 
         val index = TracePayloadFactory.findMatchingWriteItemIndex(
             writeItems = writeItems,
-            records = listOf("daishubao://parts-trace?id=202600000204"),
+            records = listOf("daishubao://parts-trace?id=202600000204&source=1&type=1"),
         )
 
         assertNull(index)
     }
 
     @Test
-    fun buildsPendingWriteQueueItemsForBatchIds() {
+    fun buildsPendingWriteQueueItemsForBatchRouteSuffixes() {
         val items = TracePayloadFactory.buildWriteQueueItems(
-            listOf("DS202600000204", "202600000205"),
+            listOf("?id=DS202600000204&source=1", "?id=202600000205&source=2"),
         )
 
         assertEquals(2, items.size)
-        assertEquals("202600000204", items[0].group.id)
+        assertEquals("?id=DS202600000204&source=1", items[0].group.routeSuffix)
         assertEquals(WriteStatus.Pending, items[0].status)
         assertEquals(3, items[0].group.records.size)
-        assertEquals("202600000205", items[1].group.id)
+        assertEquals("?id=202600000205&source=2", items[1].group.routeSuffix)
     }
 
     @Test
-    fun appendsAutoWrittenTraceIdInWriteOrder() {
-        val ids = TracePayloadFactory.appendAutoWrittenTraceId(
-            existingIds = listOf("202600000203"),
-            writtenTraceId = "DS202600000204",
+    fun appendsAutoWrittenRouteSuffixInWriteOrder() {
+        val routeSuffixes = TracePayloadFactory.appendAutoWrittenRouteSuffix(
+            existingRouteSuffixes = listOf("?id=202600000203&source=1"),
+            writtenRouteSuffix = "?id=202600000204&source=1&type=1",
         )
 
-        assertEquals(listOf("202600000203", "202600000204"), ids)
+        assertEquals(
+            listOf("?id=202600000203&source=1", "?id=202600000204&source=1&type=1"),
+            routeSuffixes
+        )
+    }
+
+    @Test
+    fun buildsWriteGroupFromPlainIdForManualGenerationCompatibility() {
+        val group = TracePayloadFactory.buildWriteGroup("202600000204")
+
+        assertEquals("?id=202600000204", group.routeSuffix)
+        assertEquals(
+            "https://h5.daishub.com/#/parts-trace?id=202600000204",
+            group.records[0].value
+        )
     }
 }

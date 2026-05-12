@@ -49,9 +49,9 @@ fun NfcReaderWriterScreen(
     scanMode: NfcScanMode,
     statusMessage: String,
     readEntries: List<ReadTagEntry>,
-    leftIds: List<String>,
+    leftRouteSuffixes: List<String>,
     writeItems: List<WriteQueueItem>,
-    autoWrittenIds: List<String>,
+    autoWrittenRouteSuffixes: List<String>,
     onWorkflowModeChange: (NfcWorkflowMode) -> Unit,
     onStartReading: () -> Unit,
     onStopScanning: () -> Unit,
@@ -86,7 +86,7 @@ fun NfcReaderWriterScreen(
                     countText = countText,
                     scanMode = scanMode,
                     statusMessage = statusMessage,
-                    canConvert = leftIds.isNotEmpty(),
+                    canConvert = leftRouteSuffixes.isNotEmpty(),
                     canWrite = writeItems.isNotEmpty(),
                     onStartIdChange = { startId = it },
                     onCountChange = { countText = it.filter(Char::isDigit).take(4) },
@@ -99,7 +99,7 @@ fun NfcReaderWriterScreen(
                 )
                 BatchContent(
                     readEntries = readEntries,
-                    leftIds = leftIds,
+                    leftRouteSuffixes = leftRouteSuffixes,
                     writeItems = writeItems,
                     onConvert = onConvert,
                     modifier = Modifier.weight(1f),
@@ -108,7 +108,7 @@ fun NfcReaderWriterScreen(
                 AutoModeContent(
                     scanMode = scanMode,
                     statusMessage = statusMessage,
-                    autoWrittenIds = autoWrittenIds,
+                    autoWrittenRouteSuffixes = autoWrittenRouteSuffixes,
                     onStart = { showAutoStartConfirm = true },
                     onStop = onStopScanning,
                     modifier = Modifier.weight(1f),
@@ -120,7 +120,7 @@ fun NfcReaderWriterScreen(
     if (showBatchWriteConfirm) {
         ConfirmDialog(
             title = "开启批量写入",
-            text = "将按右侧待写入记录匹配标签编号，匹配成功后写入对应3条数据。",
+            text = "将按右侧待写入记录匹配标签参数，匹配成功后写入对应3条数据。",
             confirmText = "开启",
             onConfirm = {
                 showBatchWriteConfirm = false
@@ -133,7 +133,7 @@ fun NfcReaderWriterScreen(
     if (showAutoStartConfirm) {
         ConfirmDialog(
             title = "开启自动模式",
-            text = "识别到标签编号后会立即写入该编号对应的3条数据。",
+            text = "识别到标签参数后会立即写入对应3条数据。",
             confirmText = "开始",
             onConfirm = {
                 showAutoStartConfirm = false
@@ -170,7 +170,7 @@ private fun Header(
                     text = if (workflowMode == NfcWorkflowMode.Batch) {
                         "批量读取、自动转换、确认后匹配写入"
                     } else {
-                        "识别编号后自动写入对应3条记录"
+                        "识别参数后自动写入对应3条记录"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFCBD5E1),
@@ -273,7 +273,7 @@ private fun BatchActionBar(
                     value = startId,
                     onValueChange = onStartIdChange,
                     modifier = Modifier.weight(1f),
-                    label = { Text("起始编号") },
+                    label = { Text("起始参数") },
                     singleLine = true,
                 )
                 OutlinedTextField(
@@ -366,7 +366,7 @@ private fun BatchActionBar(
 @Composable
 private fun BatchContent(
     readEntries: List<ReadTagEntry>,
-    leftIds: List<String>,
+    leftRouteSuffixes: List<String>,
     writeItems: List<WriteQueueItem>,
     onConvert: () -> Unit,
     modifier: Modifier = Modifier,
@@ -383,9 +383,9 @@ private fun BatchContent(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 LeftPanel(
-                    leftIds = leftIds,
+                    leftRouteSuffixes = leftRouteSuffixes,
                     readEntries = readEntries,
-                    canConvert = leftIds.isNotEmpty(),
+                    canConvert = leftRouteSuffixes.isNotEmpty(),
                     onConvert = onConvert,
                     modifier = Modifier
                         .weight(0.85f)
@@ -404,9 +404,9 @@ private fun BatchContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 LeftPanel(
-                    leftIds = leftIds,
+                    leftRouteSuffixes = leftRouteSuffixes,
                     readEntries = readEntries,
-                    canConvert = leftIds.isNotEmpty(),
+                    canConvert = leftRouteSuffixes.isNotEmpty(),
                     onConvert = onConvert,
                     modifier = Modifier
                         .weight(1f)
@@ -427,7 +427,7 @@ private fun BatchContent(
 private fun AutoModeContent(
     scanMode: NfcScanMode,
     statusMessage: String,
-    autoWrittenIds: List<String>,
+    autoWrittenRouteSuffixes: List<String>,
     onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -475,7 +475,7 @@ private fun AutoModeContent(
                         }
                     }
                     Text(
-                        text = "写入数量：${autoWrittenIds.size}",
+                        text = "写入数量：${autoWrittenRouteSuffixes.size}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -494,21 +494,21 @@ private fun AutoModeContent(
 
         Panel(
             title = "写入记录",
-            countText = "${autoWrittenIds.size}条",
+            countText = "${autoWrittenRouteSuffixes.size}条",
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            if (autoWrittenIds.isEmpty()) {
+            if (autoWrittenRouteSuffixes.isEmpty()) {
                 EmptyState("暂无成功记录")
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(autoWrittenIds) { id ->
+                    items(autoWrittenRouteSuffixes) { routeSuffix ->
                         ListRow(
-                            title = id,
+                            title = TracePayloadFactory.formatRouteSuffix(routeSuffix),
                             subtitle = "已写入",
                         )
                     }
@@ -520,7 +520,7 @@ private fun AutoModeContent(
 
 @Composable
 private fun LeftPanel(
-    leftIds: List<String>,
+    leftRouteSuffixes: List<String>,
     readEntries: List<ReadTagEntry>,
     canConvert: Boolean,
     onConvert: () -> Unit,
@@ -528,7 +528,7 @@ private fun LeftPanel(
 ) {
     Panel(
         title = "左侧列表",
-        countText = "${leftIds.size}条",
+        countText = "${leftRouteSuffixes.size}条",
         modifier = modifier,
         action = {
             OutlinedButton(
@@ -540,17 +540,17 @@ private fun LeftPanel(
             }
         },
     ) {
-        if (leftIds.isEmpty()) {
+        if (leftRouteSuffixes.isEmpty()) {
             ReadPreview(readEntries = readEntries)
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(leftIds) { id ->
+                items(leftRouteSuffixes) { routeSuffix ->
                     ListRow(
-                        title = TracePayloadFactory.formatTailId(id),
-                        subtitle = "待转换编号",
+                        title = TracePayloadFactory.formatRouteSuffix(routeSuffix),
+                        subtitle = "待转换参数",
                     )
                 }
             }
@@ -649,9 +649,9 @@ private fun ReadPreview(readEntries: List<ReadTagEntry>) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(readEntries) { entry ->
-            val subtitle = entry.traceIds.takeIf { it.isNotEmpty() }
+            val subtitle = entry.traceRouteSuffixes.takeIf { it.isNotEmpty() }
                 ?.joinToString(separator = "，")
-                ?: "未识别到追溯编号"
+                ?: "未识别到追溯参数"
             ListRow(
                 title = "标签 ${entry.tagId}",
                 subtitle = subtitle,
@@ -711,7 +711,7 @@ private fun WriteGroupRow(item: WriteQueueItem) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = item.group.id,
+                    text = TracePayloadFactory.formatRouteSuffix(item.group.routeSuffix),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -825,14 +825,14 @@ private fun NfcReaderWriterScreenPreview() {
             readEntries = listOf(
                 ReadTagEntry(
                     tagId = "04A1B2C3",
-                    records = listOf("https://h5.daishub.com/#/parts-trace?id=DS202600000202"),
-                    traceIds = listOf("DS202600000202"),
+                    records = listOf("https://h5.daishub.com/#/parts-trace?id=DS202600000202&source=1&type=1"),
+                    traceRouteSuffixes = listOf("?id=DS202600000202&source=1&type=1"),
                 ),
             ),
-            leftIds = listOf("202600000204"),
-            writeItems = TracePayloadFactory.buildWriteGroups(listOf("202600000204"))
+            leftRouteSuffixes = listOf("?id=202600000204&source=1&type=1"),
+            writeItems = TracePayloadFactory.buildWriteGroups(listOf("?id=202600000204&source=1&type=1"))
                 .map { WriteQueueItem(it) },
-            autoWrittenIds = listOf("202600000204"),
+            autoWrittenRouteSuffixes = listOf("?id=202600000204&source=1&type=1"),
             onWorkflowModeChange = {},
             onStartReading = {},
             onStopScanning = {},
